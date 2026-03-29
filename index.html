@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Our Moment | 도희 & 동민</title>
+    <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-database-compat.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Pretendard:wght@300;500;700&display=swap');
+        :root { --accent: #ff8a80; --bg: #ffffff; --card: #f9f9f9; --text: #222; --sub: #999; }
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; font-family: 'Pretendard', sans-serif; }
+        body { background-color: var(--bg); margin: 0; display: flex; justify-content: center; color: var(--text); overflow-x: hidden; }
+        .app-container { width: 100%; max-width: 450px; min-height: 100vh; padding: 50px 20px; display: flex; flex-direction: column; }
+        .header { margin-bottom: 30px; text-align: center;}
+        .header h1 { font-size: 30px; font-weight: 700; margin: 0; letter-spacing: -1px; }
+        input[type="text"] { width: 100%; padding: 16px; border: 1px solid #eee; border-radius: 14px; font-size: 16px; margin-bottom: 12px; background: var(--card); outline: none; }
+        .btn { width: 100%; padding: 16px; border-radius: 14px; font-size: 16px; font-weight: 600; cursor: pointer; border: none; transition: 0.3s; display: flex; align-items: center; justify-content: center; gap: 8px; }
+        .btn-main { background: var(--accent); color: white; box-shadow: 0 6px 12px rgba(255, 138, 128, 0.2); }
+        .btn-sub { background: var(--card); color: var(--text); margin-top: 10px; border: 1px solid #eee; }
+        .section { margin-top: 40px; }
+        .game-box { background: var(--card); padding: 25px; border-radius: 20px; text-align: center; border: 1px solid #eee; }
+        #scoreNum { font-size: 40px; font-weight: 700; margin: 5px 0; }
+        .modal { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: white; display: none; flex-direction: column; z-index: 1000; }
+        .modal-close { position: absolute; top: 15px; right: 15px; font-size: 20px; background: #333; color: white; border-radius: 50%; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; }
+        .modal-content { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 30px; }
+        .modal-img { width: 100%; max-height: 65vh; object-fit: contain; border-radius: 16px; margin-bottom: 25px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); }
+        .hidden { display: none !important; }
+        #statusMsg { font-size: 12px; text-align: center; color: var(--accent); margin-top: 10px; min-height: 1.2em; }
+    </style>
+</head>
+<body>
+    <div class="app-container">
+        <div id="loginSection">
+            <div class="header"><h1>Our Moment</h1><p>도희 ❤️ 동민</p></div>
+            <input type="text" id="userName" placeholder="누구신가요?">
+            <button class="btn btn-main" onclick="login()">입장하기</button>
+        </div>
+
+        <div id="mainSection" class="hidden">
+            <div class="header"><h1 id="welcomeTitle">Hello</h1><p>실시간 추억 공유 공간</p></div>
+            
+            <div class="section">
+                <div class="game-box">
+                    <div id="scoreNum">0</div>
+                    <button class="btn btn-main" id="gameBtn" onclick="startGame()">터치 시작!</button>
+                    <p id="highScore" style="font-size:13px; color:var(--sub); margin-top:10px;"></p>
+                </div>
+            </div>
+
+            <div class="section">
+                <p style="font-size:12px; font-weight:700; color:var(--accent);">SHARED MEMORIES</p>
+                <button class="btn btn-sub" onclick="document.getElementById('mobileFile').click()">📸 사진 추가하기</button>
+                <input type="file" id="mobileFile" accept="image/*" class="hidden" onchange="uploadMobilePhoto(this.files)">
+                <p id="statusMsg"></p>
+                
+                <button id="randomBtn" class="btn btn-main hidden" onclick="showRandomPhoto()" style="background:#333; margin-top:20px;">✨ 랜덤 추억 소환!</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="photoModal" class="modal">
+        <div class="modal-close" onclick="closeModal()">✕</div>
+        <div class="modal-content">
+            <img id="randomPhoto" class="modal-img">
+            <p style="font-size:18px;">이 날 기억나요? 🥰</p>
+        </div>
+    </div>
+
+    <script>
+        // ⚠️ Firebase 설정값 (정확히 입력!)
+        const firebaseConfig = {
+           apiKey: "AIzaSyAkRnDQnRbtgN1PzBkZ1cbHa8fqchQ6zrQ",
+  authDomain: "dohee-dongmin.firebaseapp.com",
+  databaseURL: "https://dohee-dongmin-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "dohee-dongmin",
+  storageBucket: "dohee-dongmin.firebasestorage.app",
+  messagingSenderId: "918584489743",
+  appId: "1:918584489743:web:98e8c2d62e2e0ce40e307a",
+  measurementId: "G-HMWH64E45M"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const database = firebase.database();
+        let currentUser = "";
+        let allPhotos = [];
+        let score = 0;
+        let isPlaying = false;
+
+        function login() {
+            const name = document.getElementById('userName').value;
+            if (!name.trim()) return;
+            currentUser = name.trim();
+            document.getElementById('loginSection').classList.add('hidden');
+            document.getElementById('mainSection').classList.remove('hidden');
+            document.getElementById('welcomeTitle').innerText = `${currentUser}의 기록`;
+            loadHighScore();
+            loadSharedPhotos();
+        }
+
+        function startGame() {
+            if (isPlaying) { score++; document.getElementById('scoreNum').innerText = score; return; }
+            isPlaying = true; score = 0; document.getElementById('scoreNum').innerText = score;
+            document.getElementById('gameBtn').innerText = "터치 중!!";
+            setTimeout(() => { isPlaying = false; document.getElementById('gameBtn').innerText = "다시 하기"; saveScore(score); }, 5000);
+        }
+
+        function saveScore(s) { database.ref('scores/' + currentUser).set({ score: s }); }
+
+        function loadHighScore() {
+            database.ref('scores').on('value', (s) => {
+                const d = s.val();
+                if (d) document.getElementById('highScore').innerText = "🏆 " + Object.entries(d).map(([n, o]) => `${n}: ${o.score}`).join(' | ');
+            });
+        }
+
+        // --- 핵심: 모바일 업로드 (CORS 에러 없음) ---
+        function uploadMobilePhoto(files) {
+            if (!files.length) return;
+            const file = files[0];
+            const status = document.getElementById('statusMsg');
+            status.innerText = "사진을 전송 중입니다...";
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const base64Data = e.target.result; // 사진을 텍스트 데이터로 변환
+                
+                // Realtime Database에 직접 저장 (CORS 영향 안 받음)
+                database.ref('shared_photos').push({
+                    url: base64Data,
+                    uploader: currentUser,
+                    time: Date.now()
+                }).then(() => {
+                    status.innerText = "추억 저장 완료! ✨";
+                    setTimeout(() => { status.innerText = ""; }, 2000);
+                }).catch(err => {
+                    status.innerText = "오류 발생: " + err.message;
+                });
+            };
+            reader.readAsDataURL(file); // 파일을 읽기 시작
+        }
+
+        function loadSharedPhotos() {
+            database.ref('shared_photos').on('value', (s) => {
+                const d = s.val();
+                allPhotos = d ? Object.values(d).map(p => p.url) : [];
+                const btn = document.getElementById('randomBtn');
+                btn.innerText = `✨ 랜덤 추억 소환 (${allPhotos.length})`;
+                if (allPhotos.length > 0) btn.classList.remove('hidden');
+            });
+        }
+
+        function showRandomPhoto() {
+            const url = allPhotos[Math.floor(Math.random() * allPhotos.length)];
+            document.getElementById('randomPhoto').src = url;
+            document.getElementById('photoModal').style.display = 'flex';
+        }
+
+        function closeModal() { document.getElementById('photoModal').style.display = 'none'; }
+    </script>
+</body>
+</html>
